@@ -899,8 +899,10 @@ for i in \$(seq 1 30); do
     docker exec rabbitmq rabbitmq-diagnostics -q ping > /dev/null 2>&1 && break
     sleep 2
 done
+docker rm -f redis 2>/dev/null || true
+docker run -d --name redis --network arandu-network --restart unless-stopped redis:7-alpine --save "" --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru || echo "Redis nao subiu"
 docker rm -f backend 2>/dev/null || true
-docker run -d --name backend --network arandu-network --restart unless-stopped -p 8080:8080 -e SPRING_DATASOURCE_URL="jdbc:mysql://${rds_endpoint}:3306/${RDS_DB_NAME}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC" -e SPRING_DATASOURCE_USERNAME="${RDS_USERNAME}" -e SPRING_DATASOURCE_PASSWORD="${RDS_PASSWORD}" -e JWT_SECRET="${JWT_SECRET}" -e APP_STORAGE_TYPE="s3" -e APP_STORAGE_S3_BUCKET="${s3_bucket}" -e APP_STORAGE_S3_REGION="${REGIAO}" -e SPRING_RABBITMQ_HOST="rabbitmq" -e SPRING_RABBITMQ_PORT="5672" -e SPRING_RABBITMQ_USERNAME="admin" -e SPRING_RABBITMQ_PASSWORD="admin" -e SPRING_RABBITMQ_PASSWORD="admin" -e SPRING_MAILSENDER_USERNAME="${SPRING_MAILSENDER_USERNAME}" -e SPRING_MAILSENDER_PASSWORD="${SPRING_MAILSENDER_PASSWORD}" ${imagem}
+docker run -d --name backend --network arandu-network --restart unless-stopped -p 8080:8080 -e SPRING_DATASOURCE_URL="jdbc:mysql://${rds_endpoint}:3306/${RDS_DB_NAME}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC" -e SPRING_DATASOURCE_USERNAME="${RDS_USERNAME}" -e SPRING_DATASOURCE_PASSWORD="${RDS_PASSWORD}" -e JWT_SECRET="${JWT_SECRET}" -e APP_STORAGE_TYPE="s3" -e APP_STORAGE_S3_BUCKET="${s3_bucket}" -e APP_STORAGE_S3_REGION="${REGIAO}" -e SPRING_DATA_REDIS_HOST="redis" -e SPRING_RABBITMQ_HOST="rabbitmq" -e SPRING_RABBITMQ_PORT="5672" -e SPRING_RABBITMQ_USERNAME="admin" -e SPRING_RABBITMQ_PASSWORD="admin" -e SPRING_RABBITMQ_PASSWORD="admin" -e SPRING_MAILSENDER_USERNAME="${SPRING_MAILSENDER_USERNAME}" -e SPRING_MAILSENDER_PASSWORD="${SPRING_MAILSENDER_PASSWORD}" ${imagem}
 docker pull ${ECR_REGISTRY}/${ECR_REPO}:grafana-dados
 docker pull ${ECR_REGISTRY}/${ECR_REPO}:grafana
 for i in \$(seq 1 60); do

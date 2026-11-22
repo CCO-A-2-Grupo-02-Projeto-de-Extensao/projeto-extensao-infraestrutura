@@ -52,7 +52,7 @@ Internet
 | S3 | `arandu-documentos-<account_id>` — documentos do backend |
 | RDS MySQL 8.0 | `db.t3.micro`, banco `bdClubeDesbravadores` |
 | EC2 Frontend ×2 | `t3.micro`, Docker nginx servindo do EFS |
-| EC2 Backend ×1 | `t3.micro`, Docker Spring Boot + RabbitMQ (subnet privada) |
+| EC2 Backend ×1 | `t3.micro`, Docker Spring Boot + RabbitMQ + Redis (subnet privada) |
 | ECR | `arandu_digital:backend` e `:frontend`, de onde as EC2 puxam as imagens |
 | ALB | Roteamento por path para frontend e backend |
 

@@ -91,6 +91,12 @@ for i in $(seq 1 30); do
   docker exec rabbitmq rabbitmq-diagnostics -q ping >/dev/null 2>&1 && break
   sleep 2
 done
+docker rm -f redis 2>/dev/null || true
+docker run -d \
+  --name redis \
+  --network arandu-network \
+  --restart unless-stopped \
+  redis:7-alpine --save "" --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru || echo "Redis nao subiu"
 docker rm -f backend 2>/dev/null || true
 docker run -d \
   --name backend \
@@ -105,6 +111,7 @@ docker run -d \
   -e APP_STORAGE_TYPE="s3" \
   -e APP_STORAGE_S3_BUCKET="${local.bucket_documentos_name}" \
   -e APP_STORAGE_S3_REGION="${var.aws_region}" \
+  -e SPRING_DATA_REDIS_HOST="redis" \
   -e SPRING_RABBITMQ_HOST="rabbitmq" \
   -e SPRING_RABBITMQ_PORT="5672" \
   -e SPRING_DATASOURCE_USERNAME_RABBITMQ="admin" \
