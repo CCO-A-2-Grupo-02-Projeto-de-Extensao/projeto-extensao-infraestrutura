@@ -120,6 +120,9 @@ docker run -d \
   -e SPRING_MAILSENDER_PORT="587" \
   -e SPRING_MAILSENDER_USERNAME="${local.mail_username}" \
   -e SPRING_MAILSENDER_PASSWORD="${local.mail_password}" \
+  -e APP_NOTIFICATIONS_SNS_ENABLED="true" \
+  -e APP_NOTIFICATIONS_SNS_TOPIC_ARN="${aws_sns_topic.backup.arn}" \
+  -e APP_NOTIFICATIONS_SNS_REGION="${var.aws_region}" \
   "${local.backend_ecr_image}"
 docker pull ${local.grafana_dados_image}
 docker pull ${local.grafana_ecr_image}
