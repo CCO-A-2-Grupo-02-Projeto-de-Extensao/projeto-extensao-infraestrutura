@@ -6,7 +6,11 @@
 #   - sem Docker     -> baixa e instala o Docker Desktop + WSL (pede admin uma
 #                       vez, via scripts\instalar-docker.ps1) e pede reinício;
 #                       depois do reinício a janela abre sozinha e termina;
-#   - instalado      -> painel com Ligar/Desligar, backup, e-mail, senha...
+#   - instalado      -> painel com Ligar/Desligar, backup, senha, atualizar...
+#
+# O e-mail do sistema (conta Gmail do clube + senha de app) vem do arquivo
+# .env.email, que a equipe coloca na pasta antes de entregar. Ele não vai
+# para o git: o repositório é público.
 #
 # Compatível com o Windows PowerShell 5.1 (o que vem no Windows 10/11).
 # O arquivo precisa ficar em UTF-8 COM BOM e CRLF, senão o 5.1 lê os acentos
@@ -26,6 +30,7 @@ Add-Type -AssemblyName System.Drawing
 $Raiz = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $Raiz
 $ArquivoEnv = Join-Path $Raiz '.env'
+$ArquivoEmail = Join-Path $Raiz '.env.email'
 $PastaBackups = Join-Path $Raiz 'backups'
 $PastaBanco = Join-Path $Raiz 'banco'
 $ArquivoLog = Join-Path $Raiz 'painel.log'
@@ -35,7 +40,6 @@ $Icone = Join-Path $PSScriptRoot 'arandu.ico'
 $Logo = Join-Path $PSScriptRoot 'logo.png'
 $DockerDesktopExe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
 $UrlSchema = 'https://raw.githubusercontent.com/CCO-A-2-Grupo-02-Projeto-de-Extensao/projeto-extensao-backend/main/bdClubeDesbravadores.sql'
-$UrlSenhaApp = 'https://myaccount.google.com/apppasswords'
 $ChavesEnv = @('ARANDU_PORTA', 'MYSQL_ROOT_PASSWORD', 'JWT_SECRET', 'RABBITMQ_PASSWORD',
                'EMAIL_SERVIDOR', 'EMAIL_PORTA', 'EMAIL_USUARIO', 'EMAIL_SENHA',
                'ADMIN_NOME', 'ADMIN_EMAIL', 'ADMIN_SENHA', 'ADMIN_REDEFINIR',
@@ -236,10 +240,9 @@ $PgPainel.Controls.Add($BtnAbrir)
 $BtnLigar     = Novo-Botao 'Ligar'              28 102 266 50
 $BtnBackup    = Novo-Botao 'Fazer backup agora' 306 102 266 50
 $BtnRestaurar = Novo-Botao 'Restaurar backup'   28 162 266 50
-$BtnEmail     = Novo-Botao 'Configurar e-mail'  306 162 266 50
-$BtnSenha     = Novo-Botao 'Redefinir senha'    28 222 266 50
-$BtnAtualizar = Novo-Botao 'Atualizar sistema'  306 222 266 50
-foreach ($b in @($BtnLigar, $BtnBackup, $BtnRestaurar, $BtnEmail, $BtnSenha, $BtnAtualizar)) { $PgPainel.Controls.Add($b) }
+$BtnSenha     = Novo-Botao 'Redefinir senha'    306 162 266 50
+$BtnAtualizar = Novo-Botao 'Atualizar sistema'  28 222 544 50
+foreach ($b in @($BtnLigar, $BtnBackup, $BtnRestaurar, $BtnSenha, $BtnAtualizar)) { $PgPainel.Controls.Add($b) }
 $LblInfo = Novo-Rotulo '' 28 294 544 90 $FontePequena $Cores.Cinza
 $PgPainel.Controls.Add($LblInfo)
 $LnkPasta = Novo-Link 'Abrir a pasta de backups' 28 420
@@ -445,6 +448,29 @@ function Validar-Senha([string]$senha, [string]$repetida) {
     if ($senha.Contains("'")) { return "Não use aspas simples (') na senha." }
     if ($senha -cne $repetida) { return 'As duas senhas não são iguais.' }
     return $null
+}
+
+# Copia a conta de e-mail do .env.email para o .env. Devolve $true se mudou
+# alguma coisa (aí o backend precisa ser recriado para pegar o valor novo).
+function Aplicar-EmailPadrao {
+    if (-not (Test-Path -LiteralPath $ArquivoEmail)) { return $false }
+    $email = @{}
+    foreach ($linha in [IO.File]::ReadAllLines($ArquivoEmail)) {
+        if ($linha -match '^\s*(EMAIL_USUARIO|EMAIL_SENHA)\s*=\s*(.*?)\s*$') {
+            $chave = $Matches[1]
+            $valor = $Matches[2]
+            if ($valor -match '^[''"](.*)[''"]$') { $valor = $Matches[1] }
+            $email[$chave] = $valor -replace '\s', ''
+        }
+    }
+    if (-not $email['EMAIL_USUARIO'] -or -not $email['EMAIL_SENHA']) { return $false }
+    $valores = Ler-Env
+    if ($valores['EMAIL_USUARIO'] -eq $email['EMAIL_USUARIO'] -and $valores['EMAIL_SENHA'] -eq $email['EMAIL_SENHA']) { return $false }
+    $valores['EMAIL_USUARIO'] = $email['EMAIL_USUARIO']
+    $valores['EMAIL_SENHA'] = $email['EMAIL_SENHA']
+    Gravar-Env $valores
+    Log "E-mail do sistema configurado a partir do .env.email ($($email['EMAIL_USUARIO']))."
+    return $true
 }
 
 # ================================================================ docker
@@ -760,6 +786,7 @@ function Acao-Ligar {
     Etapa 'Ligando os componentes' 15
     if ($primeiraVez) { Detalhe 'Na primeira vez o sistema baixa cerca de 1 GB. Pode levar de 5 a 20 minutos, dependendo da internet.' }
     else { Detalhe 'Isso costuma levar menos de um minuto.' }
+    Aplicar-EmailPadrao | Out-Null
     $script:Camadas = @{}
     if (-not (Compose @('up', '-d') $AoLerCompose)) {
         throw 'Não consegui ligar o sistema. Verifique a internet e clique em Tentar de novo. Se continuar, gere o relatório de erro e envie para a equipe.'
@@ -793,7 +820,7 @@ function Acao-Ligar {
         Abrir-Navegador
         $texto = "O Arandu abriu no navegador: entre com $($valores['ADMIN_EMAIL']) e a senha que você criou.`n`n" +
                  "Na Área de Trabalho ficaram os atalhos 'Arandu Digital' (abre o sistema) e 'Painel Arandu' (esta janela). " +
-                 "O Arandu liga sozinho junto com o computador.`n`nPara o sistema enviar e-mails, clique em 'Configurar e-mail' no painel."
+                 "O Arandu liga sozinho junto com o computador."
     } else {
         $texto = "O Arandu está ligado em $(Endereco)."
     }
@@ -1114,8 +1141,8 @@ function Atualizar-Status {
     }
     $email = (Ler-Env)['EMAIL_SENHA']
     $linhas = @("Último backup: $(Ultimo-Backup). Um backup automático é feito todo dia com o sistema ligado.")
-    if ($email) { $linhas += 'Envio de e-mails: configurado.' }
-    else { $linhas += "Envio de e-mails: ainda não configurado (botão 'Configurar e-mail')." }
+    if ($email) { $linhas += 'Envio de e-mails: ligado.' }
+    else { $linhas += 'Envio de e-mails: desligado (falta o arquivo .env.email na pasta, fale com a equipe).' }
     $linhas += "Pasta da instalação: $Raiz"
     $LblInfo.Text = $linhas -join "`n"
 }
@@ -1167,30 +1194,6 @@ $BtnRestaurar.Add_Click({
     if (-not (Perguntar "Substituir TODOS os dados atuais pelos do backup de $($alvo.LastWriteTime.ToString('dd/MM/yyyy HH:mm'))?" 'Warning')) { return }
     $script:AlvoRestaurar = $alvo
     Executar 'Restaurando backup' { Acao-Restaurar $script:AlvoRestaurar }
-})
-
-$BtnEmail.Add_Click({
-    $atual = (Ler-Env)['EMAIL_USUARIO']
-    if (-not $atual) { $atual = $EmailArandu }
-    $v = Pedir-Campos -Titulo 'Configurar e-mail' -Botao 'Salvar' `
-        -Texto 'O Arandu envia avisos usando uma conta do Gmail do clube. Para isso, o Google exige uma "senha de app": 16 letras, diferente da senha normal da conta (a conta precisa ter a verificação em duas etapas ligada).' `
-        -LinkTexto 'Criar uma senha de app no Google' -LinkUrl $UrlSenhaApp `
-        -Campos @(@{ Chave = 'email'; Rotulo = 'E-mail do Gmail do clube'; Tipo = 'texto'; Valor = $atual },
-                  @{ Chave = 'senha'; Rotulo = 'Senha de app (16 letras)'; Tipo = 'senha' }) `
-        -Validar {
-            param($v)
-            $v.email = $v.email.Trim()
-            $v.senha = $v.senha -replace '\s', ''
-            if (-not (Email-Valido $v.email)) { return 'Isso não parece um e-mail válido.' }
-            if ($v.senha.Length -lt 8) { return 'Cole a senha de app de 16 letras que o Google mostrou.' }
-            return $null
-        }
-    if (-not $v) { return }
-    $valores = Ler-Env
-    $valores['EMAIL_USUARIO'] = $v.email
-    $valores['EMAIL_SENHA'] = $v.senha
-    Gravar-Env $valores
-    Executar 'Configurando o envio de e-mails' { Acao-AplicarEnv 'Pronto! Os e-mails do Arandu passam a sair por essa conta.' }
 })
 
 $BtnSenha.Add_Click({
@@ -1317,6 +1320,11 @@ function Iniciar-Tela {
     # reinício depois de instalar o Docker). Continua de onde parou.
     if ((Ler-Env)['ADMIN_SENHA'] -and -not (Sistema-No-Ar)) {
         Executar 'Terminando a instalação' { Acao-Ligar }
+        return
+    }
+    # .env.email novo ou trocado pela equipe numa instalação que já existe.
+    if (Aplicar-EmailPadrao) {
+        Executar 'Ligando o envio de e-mails' { Acao-AplicarEnv 'Envio de e-mails ligado. Os avisos do Arandu passam a sair pela conta do clube.' }
         return
     }
     Mostrar-Painel
