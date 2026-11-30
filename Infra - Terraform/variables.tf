@@ -223,6 +223,31 @@ variable "grafana_demo" {
   default     = true
 }
 
+variable "dados_demo" {
+  description = "Carrega o demo.sql do backend (pessoas e usuarios ficticios, senha senha123). Ambiente de apresentacao."
+  type        = bool
+  default     = true
+}
+
+variable "admin_nome" {
+  description = "Nome do primeiro usuario (Diretor), criado so se o banco nao tiver usuarios"
+  type        = string
+  default     = "Administrador"
+}
+
+variable "admin_email" {
+  description = "Login do primeiro usuario. Obrigatorio com dados_demo = false"
+  type        = string
+  default     = ""
+}
+
+variable "admin_senha" {
+  description = "Senha do primeiro usuario. Obrigatoria com dados_demo = false"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "grafana_git_url" {
   description = "Repo de onde as imagens do Grafana sao buildadas"
   type        = string

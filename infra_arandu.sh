@@ -55,6 +55,16 @@ GRAFANA_GIT_URL="https://github.com/CCO-A-2-Grupo-02-Projeto-de-Extensao/projeto
 GRAFANA_ADMIN_PASSWORD="${GRAFANA_ADMIN_PASSWORD:-$(openssl rand -hex 12)}"
 GRAFANA_DB_PASSWORD="${GRAFANA_DB_PASSWORD:-$(openssl rand -hex 16)}"
 GRAFANA_DEMO="${GRAFANA_DEMO:-1}"
+
+# Dados fictícios do backend (demo.sql: pessoas, eventos e 3 usuários com a
+# senha senha123). A AWS é o ambiente de apresentação, então vem ligado.
+# APP_DEMO=0 sobe só com os catálogos; aí informe ADMIN_EMAIL e ADMIN_SENHA
+# (e opcionalmente ADMIN_NOME), senão ninguém consegue entrar.
+APP_DEMO="${APP_DEMO:-1}"
+ADMIN_NOME="${ADMIN_NOME:-Administrador}"
+ADMIN_EMAIL="${ADMIN_EMAIL:-}"
+ADMIN_SENHA="${ADMIN_SENHA:-}"
+[ "$APP_DEMO" = 1 ] && APP_DEMO_ENABLED=true || APP_DEMO_ENABLED=false
 TG_GRAFANA_NAME="tg-arandu-grafana"
 
 # S3 — Identificador e Buckets (Armazenamento e Arquitetura Medalhão)
@@ -902,7 +912,7 @@ done
 docker rm -f redis 2>/dev/null || true
 docker run -d --name redis --network arandu-network --restart unless-stopped redis:7-alpine --save "" --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru || echo "Redis nao subiu"
 docker rm -f backend 2>/dev/null || true
-docker run -d --name backend --network arandu-network --restart unless-stopped -p 8080:8080 -e SPRING_DATASOURCE_URL="jdbc:mysql://${rds_endpoint}:3306/${RDS_DB_NAME}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC" -e SPRING_DATASOURCE_USERNAME="${RDS_USERNAME}" -e SPRING_DATASOURCE_PASSWORD="${RDS_PASSWORD}" -e JWT_SECRET="${JWT_SECRET}" -e APP_STORAGE_TYPE="s3" -e APP_STORAGE_S3_BUCKET="${s3_bucket}" -e APP_STORAGE_S3_REGION="${REGIAO}" -e SPRING_DATA_REDIS_HOST="redis" -e SPRING_RABBITMQ_HOST="rabbitmq" -e SPRING_RABBITMQ_PORT="5672" -e SPRING_RABBITMQ_USERNAME="admin" -e SPRING_RABBITMQ_PASSWORD="admin" -e SPRING_RABBITMQ_PASSWORD="admin" -e SPRING_MAILSENDER_USERNAME="${SPRING_MAILSENDER_USERNAME}" -e SPRING_MAILSENDER_PASSWORD="${SPRING_MAILSENDER_PASSWORD}" ${imagem}
+docker run -d --name backend --network arandu-network --restart unless-stopped -p 8080:8080 -e SPRING_DATASOURCE_URL="jdbc:mysql://${rds_endpoint}:3306/${RDS_DB_NAME}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC" -e SPRING_DATASOURCE_USERNAME="${RDS_USERNAME}" -e SPRING_DATASOURCE_PASSWORD="${RDS_PASSWORD}" -e JWT_SECRET="${JWT_SECRET}" -e APP_STORAGE_TYPE="s3" -e APP_STORAGE_S3_BUCKET="${s3_bucket}" -e APP_STORAGE_S3_REGION="${REGIAO}" -e SPRING_DATA_REDIS_HOST="redis" -e SPRING_RABBITMQ_HOST="rabbitmq" -e SPRING_RABBITMQ_PORT="5672" -e SPRING_RABBITMQ_USERNAME="admin" -e SPRING_RABBITMQ_PASSWORD="admin" -e SPRING_RABBITMQ_PASSWORD="admin" -e SPRING_MAILSENDER_USERNAME="${SPRING_MAILSENDER_USERNAME}" -e SPRING_MAILSENDER_PASSWORD="${SPRING_MAILSENDER_PASSWORD}" -e APP_DEMO_ENABLED="${APP_DEMO_ENABLED}" -e APP_ADMIN_NOME="${ADMIN_NOME}" -e APP_ADMIN_EMAIL="${ADMIN_EMAIL}" -e APP_ADMIN_SENHA="${ADMIN_SENHA}" ${imagem}
 docker pull ${ECR_REGISTRY}/${ECR_REPO}:grafana-dados
 docker pull ${ECR_REGISTRY}/${ECR_REPO}:grafana
 for i in \$(seq 1 60); do

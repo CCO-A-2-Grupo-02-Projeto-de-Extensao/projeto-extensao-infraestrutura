@@ -121,6 +121,10 @@ docker run -d \
   -e SPRING_MAILSENDER_USERNAME="${local.mail_username}" \
   -e SPRING_MAILSENDER_PASSWORD="${local.mail_password}" \
   -e APP_NOTIFICATIONS_SNS_ENABLED="true" \
+  -e APP_DEMO_ENABLED="${var.dados_demo}" \
+  -e APP_ADMIN_NOME="${var.admin_nome}" \
+  -e APP_ADMIN_EMAIL="${var.admin_email}" \
+  -e APP_ADMIN_SENHA="${var.admin_senha}" \
   -e APP_NOTIFICATIONS_SNS_TOPIC_ARN="${aws_sns_topic.backup.arn}" \
   -e APP_NOTIFICATIONS_SNS_REGION="${var.aws_region}" \
   "${local.backend_ecr_image}"

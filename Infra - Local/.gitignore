@@ -1,0 +1,7 @@
+# Gerados na máquina do clube
+.env
+.reinicio-pendente
+painel.log
+backups/
+banco/
+relatorio-arandu-*.txt

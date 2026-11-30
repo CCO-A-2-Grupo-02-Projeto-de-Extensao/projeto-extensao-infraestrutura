@@ -1,0 +1,141 @@
+# Arandu Digital — instalação local (um PC com Docker Desktop).
+#
+# Não rode à mão: o painel (Instalar Arandu.bat) gera o .env (senhas
+# aleatórias, porta, e-mail) e chama o compose. Só o frontend é exposto,
+# e só para o próprio PC (127.0.0.1). Banco, Redis, RabbitMQ e backend
+# ficam na rede interna do Docker.
+name: arandu
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?abra Instalar Arandu.bat para gerar o .env}
+      MYSQL_DATABASE: clube_tamoios
+      TZ: America/Sao_Paulo
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - dados_mysql:/var/lib/mysql
+      # Schema baixado pelo painel; só roda na primeira subida (volume vazio).
+      - ./banco:/docker-entrypoint-initdb.d:ro
+      - ./backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: arandu
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?abra Instalar Arandu.bat para gerar o .env}
+    volumes:
+      - dados_rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
+
+  backend:
+    image: ${ARANDU_BACKEND_IMAGEM:-pedrobarbosa996/arandu_digital:backend}
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      TZ: America/Sao_Paulo
+      JAVA_TOOL_OPTIONS: -Xmx1g
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/clube_tamoios?useSSL=false&serverTimezone=America/Sao_Paulo&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?abra Instalar Arandu.bat para gerar o .env}
+      # Documentos ficam dentro do banco: o backup do MySQL leva tudo junto.
+      APP_STORAGE_TYPE: banco
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: arandu
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      # Sem AWS aqui: notificação vai direto por SMTP.
+      APP_NOTIFICATIONS_SNS_ENABLED: "false"
+      SPRING_MAILSENDER_HOST: ${EMAIL_SERVIDOR:-smtp.gmail.com}
+      SPRING_MAILSENDER_PORT: ${EMAIL_PORTA:-587}
+      SPRING_MAILSENDER_USERNAME: ${EMAIL_USUARIO:-}
+      SPRING_MAILSENDER_PASSWORD: ${EMAIL_SENHA:-}
+      # Instalação do clube: sem dados fictícios. O admin vem da tela de instalação,
+      # só é usado com o banco sem usuários, e a senha sai do .env depois.
+      APP_DEMO_ENABLED: "false"
+      APP_ADMIN_NOME: ${ADMIN_NOME:-Administrador}
+      APP_ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      APP_ADMIN_SENHA: ${ADMIN_SENHA:-}
+      # Só o "Redefinir senha" do painel liga; o painel volta para false em seguida.
+      APP_ADMIN_REDEFINIR: ${ADMIN_REDEFINIR:-false}
+      # Destino do "Esqueceu a senha" na tela de login.
+      APP_CONTATO_EMAIL: ${EMAIL_USUARIO:-arandudigitaldesbravadores@gmail.com}
+
+  frontend:
+    # Variante buildada com VITE_API_URL=/api (tag publicada pelo CI do frontend).
+    image: ${ARANDU_FRONTEND_IMAGEM:-pedrobarbosa996/arandu_digital:frontend-local}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:${ARANDU_PORTA:-80}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+  # Backup automático: um dump por dia em ./backups, guarda os últimos 30 dias.
+  backup:
+    image: mysql:8.0
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      MYSQL_PWD: ${MYSQL_ROOT_PASSWORD}
+      TZ: America/Sao_Paulo
+    volumes:
+      - ./backups:/backups
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        while true; do
+          arquivo="/backups/arandu-auto-$$(date +%Y-%m-%d).sql"
+          # Só grava depois que o backend criou as tabelas e o admin: um dump
+          # feito antes disso sai vazio, e restaurá-lo tranca todo mundo fora.
+          usuarios=$$(mysql -h mysql -uroot -N -e "SELECT COUNT(*) FROM clube_tamoios.Usuario" 2>/dev/null || echo 0)
+          # Depois que o PC liga, este container sobe junto com o MySQL e a
+          # primeira consulta pode falhar: tenta de novo em 1 min, não em 1 h,
+          # senão um PC que fica ligado menos de uma hora nunca faz backup.
+          if [ "$${usuarios:-0}" -eq 0 ] 2>/dev/null; then
+            echo "banco ainda sem usuarios (ou MySQL iniciando), nova tentativa em 1 min"
+            sleep 60
+            continue
+          elif [ ! -s "$$arquivo" ]; then
+            if mysqldump -h mysql -uroot --single-transaction --add-drop-database --databases clube_tamoios > "$$arquivo.tmp"; then
+              mv "$$arquivo.tmp" "$$arquivo" && echo "backup gravado: $$arquivo"
+            else
+              rm -f "$$arquivo.tmp"; echo "backup falhou, tenta de novo em 1h"
+            fi
+          fi
+          find /backups -name 'arandu-auto-*.sql' -mtime +30 -delete
+          sleep 3600
+        done
+
+volumes:
+  dados_mysql:
+  dados_rabbitmq:
