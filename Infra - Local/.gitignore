@@ -5,5 +5,5 @@ painel.log
 backups/
 banco/
 relatorio-arandu-*.txt
-# Conta de e-mail que a equipe coloca na pasta antes de entregar (tem senha)
+# Arquivo de e-mail das versões antigas do painel (tem senha), se sobrar na pasta
 .env.email

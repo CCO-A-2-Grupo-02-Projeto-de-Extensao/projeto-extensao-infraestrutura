@@ -70,7 +70,8 @@ services:
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_USERNAME: arandu
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
-      # Sem AWS aqui: notificação vai direto por SMTP.
+      # Sem AWS aqui: notificação vai direto por SMTP, pela conta Gmail e senha
+      # de app que quem instala informa no painel (vazias = sem envio de e-mail).
       APP_NOTIFICATIONS_SNS_ENABLED: "false"
       SPRING_MAILSENDER_HOST: ${EMAIL_SERVIDOR:-smtp.gmail.com}
       SPRING_MAILSENDER_PORT: ${EMAIL_PORTA:-587}
@@ -84,8 +85,9 @@ services:
       APP_ADMIN_SENHA: ${ADMIN_SENHA:-}
       # Só o "Redefinir senha" do painel liga; o painel volta para false em seguida.
       APP_ADMIN_REDEFINIR: ${ADMIN_REDEFINIR:-false}
-      # Destino do "Esqueceu a senha" na tela de login.
-      APP_CONTATO_EMAIL: ${EMAIL_USUARIO:-arandudigitaldesbravadores@gmail.com}
+      # Destino do "Esqueceu a senha" na tela de login: a conta de e-mail do
+      # clube ou, instalado sem e-mail, o próprio Diretor.
+      APP_CONTATO_EMAIL: ${EMAIL_USUARIO:-${ADMIN_EMAIL:-arandudigitaldesbravadores@gmail.com}}
 
   frontend:
     # Variante buildada com VITE_API_URL=/api (tag publicada pelo CI do frontend).

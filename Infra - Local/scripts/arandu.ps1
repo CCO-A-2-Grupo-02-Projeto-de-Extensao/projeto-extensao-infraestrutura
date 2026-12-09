@@ -2,15 +2,16 @@
 #
 # Uma janela só, aberta pelo "Instalar Arandu.bat" (e depois pelo atalho
 # "Painel Arandu" da Área de Trabalho):
-#   - sem .env       -> tela de instalação (cria o acesso do Diretor);
+#   - sem .env       -> tela de instalação em dois passos: acesso do Diretor e
+#                       e-mail do sistema (conta Gmail do clube + senha de app);
 #   - sem Docker     -> baixa e instala o Docker Desktop + WSL (pede admin uma
 #                       vez, via scripts\instalar-docker.ps1) e pede reinício;
 #                       depois do reinício a janela abre sozinha e termina;
-#   - instalado      -> painel com Ligar/Desligar, backup, senha, atualizar...
+#   - instalado      -> painel com Ligar/Desligar, backup, senha, e-mail, atualizar...
 #
-# O e-mail do sistema (conta Gmail do clube + senha de app) vem do arquivo
-# .env.email, que a equipe coloca na pasta antes de entregar. Ele não vai
-# para o git: o repositório é público.
+# A conta de e-mail é de quem instala: o painel testa a senha de app mandando
+# um e-mail para a própria conta antes de gravar no .env. Dá para instalar sem
+# e-mail e configurar depois pelo botão "E-mail do sistema".
 #
 # Compatível com o Windows PowerShell 5.1 (o que vem no Windows 10/11).
 # O arquivo precisa ficar em UTF-8 COM BOM e CRLF, senão o 5.1 lê os acentos
@@ -30,7 +31,6 @@ Add-Type -AssemblyName System.Drawing
 $Raiz = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $Raiz
 $ArquivoEnv = Join-Path $Raiz '.env'
-$ArquivoEmail = Join-Path $Raiz '.env.email'
 $PastaBackups = Join-Path $Raiz 'backups'
 $PastaBanco = Join-Path $Raiz 'banco'
 $ArquivoLog = Join-Path $Raiz 'painel.log'
@@ -45,7 +45,8 @@ $ChavesEnv = @('ARANDU_PORTA', 'MYSQL_ROOT_PASSWORD', 'JWT_SECRET', 'RABBITMQ_PA
                'ADMIN_NOME', 'ADMIN_EMAIL', 'ADMIN_SENHA', 'ADMIN_REDEFINIR',
                # Opcionais (vazias = imagens do Docker Hub); só para testes.
                'ARANDU_BACKEND_IMAGEM', 'ARANDU_FRONTEND_IMAGEM')
-$EmailArandu = 'arandudigitaldesbravadores@gmail.com'
+# Página do Google onde se cria a senha de app (exige verificação em duas etapas).
+$UrlSenhaApp = 'https://myaccount.google.com/apppasswords'
 
 $script:Ocupado = $false
 $script:Encerrar = $false
@@ -227,9 +228,43 @@ $LblAvisoDocker = Novo-Rotulo '' 28 294 544 70 $FontePequena $Cores.Ambar
 $PgInstalar.Controls.Add($LblAvisoDocker)
 $LblErroInstalar = Novo-Rotulo '' 28 368 380 50 $Fonte $Cores.Vermelho
 $PgInstalar.Controls.Add($LblErroInstalar)
-$BtnInstalar = Novo-Botao 'Instalar' 432 404 140 42 -Primario
+$BtnInstalar = Novo-Botao 'Continuar' 432 404 140 42 -Primario
 $PgInstalar.Controls.Add($BtnInstalar)
 $Form.Controls.Add($PgInstalar)
+
+# ---------------------------------------------------------------- página: e-mail (2º passo da instalação)
+
+$TextoSenhaApp = ('Os e-mails saem de uma conta Gmail do clube, que precisa de uma senha de app: ' +
+                  'uma senha de 16 letras que o Google cria só para o Arandu. A senha normal do Gmail não funciona aqui.')
+$PgEmail = Nova-Pagina
+$PgEmail.Controls.Add((Novo-Rotulo 'Agora, o e-mail do sistema' 28 22 544 0 $FonteSubtitulo $Cores.VinhoEscuro))
+$PgEmail.Controls.Add((Novo-Rotulo ('O Arandu manda e-mails com os eventos da agenda e os avisos de documentos. ' + $TextoSenhaApp) 28 56 544))
+$LnkSenhaApp = Novo-Link 'Criar a senha de app no Google (passo a passo no manual, capítulo 2)' 28 136
+$PgEmail.Controls.Add($LnkSenhaApp)
+$PgEmail.Controls.Add((Novo-Rotulo 'Conta Gmail do clube' 28 170 544 0 $FonteForte))
+$TxtGmail = Nova-Caixa 28 192 544
+$PgEmail.Controls.Add($TxtGmail)
+$PgEmail.Controls.Add((Novo-Rotulo 'Senha de app (16 letras)' 28 228 262 0 $FonteForte))
+$TxtSenhaApp = Nova-Caixa 28 250 262 -Senha
+$PgEmail.Controls.Add($TxtSenhaApp)
+$ChkMostrarSenhaApp = New-Object Windows.Forms.CheckBox
+$ChkMostrarSenhaApp.Text = 'Mostrar a senha'
+$ChkMostrarSenhaApp.Font = $FontePequena
+$ChkMostrarSenhaApp.AutoSize = $true
+$ChkMostrarSenhaApp.BackColor = [Drawing.Color]::Transparent
+$ChkMostrarSenhaApp.Location = New-Object Drawing.Point(306, 252)
+$PgEmail.Controls.Add($ChkMostrarSenhaApp)
+$LblTesteEmail = Novo-Rotulo 'Ao clicar em Instalar, o Arandu manda um e-mail de teste para essa conta, para conferir a senha.' 28 286 544 0 $FontePequena $Cores.Cinza
+$PgEmail.Controls.Add($LblTesteEmail)
+$LblErroEmail = Novo-Rotulo '' 28 322 544 70 $Fonte $Cores.Vermelho
+$PgEmail.Controls.Add($LblErroEmail)
+$LnkSemEmail = Novo-Link 'Instalar sem e-mail por enquanto' 28 418
+$PgEmail.Controls.Add($LnkSemEmail)
+$BtnVoltarEmail = Novo-Botao 'Voltar' 284 404 140 42
+$PgEmail.Controls.Add($BtnVoltarEmail)
+$BtnInstalarEmail = Novo-Botao 'Instalar' 432 404 140 42 -Primario
+$PgEmail.Controls.Add($BtnInstalarEmail)
+$Form.Controls.Add($PgEmail)
 
 # ---------------------------------------------------------------- página: painel
 
@@ -241,8 +276,9 @@ $BtnLigar     = Novo-Botao 'Ligar'              28 102 266 50
 $BtnBackup    = Novo-Botao 'Fazer backup agora' 306 102 266 50
 $BtnRestaurar = Novo-Botao 'Restaurar backup'   28 162 266 50
 $BtnSenha     = Novo-Botao 'Redefinir senha'    306 162 266 50
-$BtnAtualizar = Novo-Botao 'Atualizar sistema'  28 222 544 50
-foreach ($b in @($BtnLigar, $BtnBackup, $BtnRestaurar, $BtnSenha, $BtnAtualizar)) { $PgPainel.Controls.Add($b) }
+$BtnAtualizar = Novo-Botao 'Atualizar sistema'  28 222 266 50
+$BtnEmail     = Novo-Botao 'E-mail do sistema'  306 222 266 50
+foreach ($b in @($BtnLigar, $BtnBackup, $BtnRestaurar, $BtnSenha, $BtnAtualizar, $BtnEmail)) { $PgPainel.Controls.Add($b) }
 $LblInfo = Novo-Rotulo '' 28 294 544 90 $FontePequena $Cores.Cinza
 $PgPainel.Controls.Add($LblInfo)
 $LnkPasta = Novo-Link 'Abrir a pasta de backups' 28 420
@@ -281,7 +317,7 @@ foreach ($ctl in @($BtnFimSecundario, $BtnFimPrimario, $LnkRelatorioErro)) { $ct
 $Form.Controls.Add($PgProgresso)
 
 function Mostrar($pagina) {
-    foreach ($p in @($PgInstalar, $PgPainel, $PgProgresso)) { $p.Visible = ($p -eq $pagina) }
+    foreach ($p in @($PgInstalar, $PgEmail, $PgPainel, $PgProgresso)) { $p.Visible = ($p -eq $pagina) }
 }
 
 # ================================================================ utilidades
@@ -450,27 +486,114 @@ function Validar-Senha([string]$senha, [string]$repetida) {
     return $null
 }
 
-# Copia a conta de e-mail do .env.email para o .env. Devolve $true se mudou
-# alguma coisa (aí o backend precisa ser recriado para pegar o valor novo).
-function Aplicar-EmailPadrao {
-    if (-not (Test-Path -LiteralPath $ArquivoEmail)) { return $false }
-    $email = @{}
-    foreach ($linha in [IO.File]::ReadAllLines($ArquivoEmail)) {
-        if ($linha -match '^\s*(EMAIL_USUARIO|EMAIL_SENHA)\s*=\s*(.*?)\s*$') {
-            $chave = $Matches[1]
-            $valor = $Matches[2]
-            if ($valor -match '^[''"](.*)[''"]$') { $valor = $Matches[1] }
-            $email[$chave] = $valor -replace '\s', ''
-        }
+# Confere o formato antes de ir à internet. A senha chega sem espaços: o
+# Google mostra a senha de app em 4 grupos de 4 letras.
+function Validar-ContaEmail([string]$usuario, [string]$senha) {
+    if (-not (Email-Valido $usuario)) { return 'Digite o endereço completo da conta Gmail (por exemplo, clube@gmail.com).' }
+    if (-not $senha) { return 'Cole a senha de app criada no Google.' }
+    if ($senha.Length -ne 16) {
+        return "A senha de app tem 16 letras (a que você digitou tem $($senha.Length)). A senha normal do Gmail não funciona aqui."
     }
-    if (-not $email['EMAIL_USUARIO'] -or -not $email['EMAIL_SENHA']) { return $false }
-    $valores = Ler-Env
-    if ($valores['EMAIL_USUARIO'] -eq $email['EMAIL_USUARIO'] -and $valores['EMAIL_SENHA'] -eq $email['EMAIL_SENHA']) { return $false }
-    $valores['EMAIL_USUARIO'] = $email['EMAIL_USUARIO']
-    $valores['EMAIL_SENHA'] = $email['EMAIL_SENHA']
-    Gravar-Env $valores
-    Log "E-mail do sistema configurado a partir do .env.email ($($email['EMAIL_USUARIO']))."
-    return $true
+    return $null
+}
+
+# Espera uma Task do .NET sem travar a janela e devolve o resultado dela.
+function Esperar-Tarefa($tarefa, [int]$segundos = 20) {
+    $limite = (Get-Date).AddSeconds($segundos)
+    while (-not $tarefa.IsCompleted) {
+        if ((Get-Date) -gt $limite) { throw "sem resposta em $segundos s" }
+        Bombear
+        Start-Sleep -Milliseconds 50
+    }
+    if ($tarefa.IsFaulted) { throw $tarefa.Exception.InnerException }
+    return $tarefa.Result
+}
+
+# Confere a conta pelo mesmo caminho do backend (smtp.gmail.com:587, STARTTLS,
+# AUTH LOGIN) e manda um e-mail de teste da conta para ela mesma. A conversa
+# SMTP é feita à mão porque o SmtpClient do .NET ignora a recusa do login (o
+# Gmail responde 535 e fecha a conexão) e só diz "conexão fechada": não daria
+# para separar senha errada de internet fora do ar.
+# Devolve $null se deu certo, ou o texto do erro para a tela.
+function Testar-Email([string]$usuario, [string]$senha) {
+    Log "Testando o envio de e-mail por $usuario (smtp.gmail.com:587)."
+    $servidor = 'smtp.gmail.com'
+    $tcp = New-Object Net.Sockets.TcpClient
+    $script:LeitorSmtp = $null
+    $script:EscritorSmtp = $null
+    # Manda uma linha (se houver) e lê a resposta, que pode ter várias linhas ("250-...").
+    function Smtp([string]$linha) {
+        if ($linha) { $script:EscritorSmtp.Write($linha + "`r`n") }
+        $texto = @()
+        do {
+            $l = Esperar-Tarefa $script:LeitorSmtp.ReadLineAsync()
+            if ($null -eq $l) { throw 'o servidor fechou a conexão' }
+            $texto += $l
+        } while ($l -match '^\d{3}-')
+        if ($l -notmatch '^\d{3}') { throw "resposta inesperada: $l" }
+        return @{ Codigo = [int]$l.Substring(0, 3); Texto = ($texto -join ' ') }
+    }
+    function Abrir-Fluxo($fluxo) {
+        $utf8 = New-Object Text.UTF8Encoding($false)
+        $script:LeitorSmtp = New-Object IO.StreamReader($fluxo, $utf8)
+        $script:EscritorSmtp = New-Object IO.StreamWriter($fluxo, $utf8)
+        $script:EscritorSmtp.AutoFlush = $true
+    }
+    function B64([string]$s) { return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($s)) }
+
+    $etapa = 'conexão'
+    try {
+        Esperar-Tarefa $tcp.ConnectAsync($servidor, 587) | Out-Null
+        Abrir-Fluxo $tcp.GetStream()
+        $r = Smtp ''
+        if ($r.Codigo -eq 220) { $r = Smtp 'EHLO arandu' }
+        if ($r.Codigo -eq 250) { $r = Smtp 'STARTTLS' }
+        if ($r.Codigo -ne 220) { throw $r.Texto }
+        $ssl = New-Object Net.Security.SslStream($tcp.GetStream())
+        Esperar-Tarefa $ssl.AuthenticateAsClientAsync($servidor) | Out-Null
+        Abrir-Fluxo $ssl
+        $r = Smtp 'EHLO arandu'
+        if ($r.Codigo -ne 250) { throw $r.Texto }
+
+        $etapa = 'login'
+        $r = Smtp ('AUTH LOGIN ' + (B64 $usuario))
+        if ($r.Codigo -eq 334) { $r = Smtp (B64 $senha) }
+        if ($r.Codigo -ne 235) {
+            Log "Teste de e-mail: login recusado: $($r.Texto)"
+            # 534 5.7.9 = senha normal numa conta com verificação em duas etapas.
+            if ($r.Texto -match '5\.7\.9') { return 'Essa é a senha normal da conta. O Google exige uma senha de app: crie uma no link acima.' }
+            return ('O Google recusou a conta ou a senha de app. Confira o endereço e cole a senha de app de novo; ' +
+                    'se não der, crie uma senha de app nova.')
+        }
+
+        $etapa = 'envio'
+        $corpo = ("Este e-mail foi enviado pelo painel do Arandu Digital para conferir a senha de app.`r`n`r`n" +
+                  "Deu certo: os avisos do sistema vão sair por esta conta. Não é preciso responder.`r`n")
+        $data = (Get-Date).ToUniversalTime().ToString('ddd, dd MMM yyyy HH:mm:ss +0000', [Globalization.CultureInfo]::InvariantCulture)
+        $mensagem = @("From: Arandu Digital <$usuario>", "To: <$usuario>", 'Subject: Arandu Digital: e-mail de teste',
+                      "Date: $data", 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8',
+                      'Content-Transfer-Encoding: base64', '') +
+                    @([Regex]::Split((B64 $corpo), '(.{76})') | Where-Object { $_ })
+        foreach ($comando in @("MAIL FROM:<$usuario>", "RCPT TO:<$usuario>")) {
+            $r = Smtp $comando
+            if ($r.Codigo -ne 250) { throw $r.Texto }
+        }
+        $r = Smtp 'DATA'
+        if ($r.Codigo -ne 354) { throw $r.Texto }
+        $r = Smtp (($mensagem -join "`r`n") + "`r`n.")
+        if ($r.Codigo -ne 250) { throw $r.Texto }
+        try { Smtp 'QUIT' | Out-Null } catch { }
+        Log 'Teste de e-mail: enviado.'
+        return $null
+    } catch {
+        $textos = @()
+        for ($e = $_.Exception; $e; $e = $e.InnerException) { $textos += $e.Message }
+        Log "Teste de e-mail falhou ($etapa): $($textos -join ' | ')"
+        if ($etapa -eq 'envio') { return "O Google aceitou a senha, mas não deixou mandar o e-mail de teste: $($textos[0])" }
+        return 'Não consegui falar com o Gmail (smtp.gmail.com, porta 587). Verifique a internet e tente de novo.'
+    } finally {
+        $tcp.Close()
+    }
 }
 
 # ================================================================ docker
@@ -786,7 +909,6 @@ function Acao-Ligar {
     Etapa 'Ligando os componentes' 15
     if ($primeiraVez) { Detalhe 'Na primeira vez o sistema baixa cerca de 1 GB. Pode levar de 5 a 20 minutos, dependendo da internet.' }
     else { Detalhe 'Isso costuma levar menos de um minuto.' }
-    Aplicar-EmailPadrao | Out-Null
     $script:Camadas = @{}
     if (-not (Compose @('up', '-d') $AoLerCompose)) {
         throw 'Não consegui ligar o sistema. Verifique a internet e clique em Tentar de novo. Se continuar, gere o relatório de erro e envie para a equipe.'
@@ -821,6 +943,9 @@ function Acao-Ligar {
         $texto = "O Arandu abriu no navegador: entre com $($valores['ADMIN_EMAIL']) e a senha que você criou.`n`n" +
                  "Na Área de Trabalho ficaram os atalhos 'Arandu Digital' (abre o sistema) e 'Painel Arandu' (esta janela). " +
                  "O Arandu liga sozinho junto com o computador."
+        if (-not $valores['EMAIL_SENHA']) {
+            $avisos += 'O envio de e-mails ficou desligado. Para ligar, clique em "E-mail do sistema" no painel.'
+        }
     } else {
         $texto = "O Arandu está ligado em $(Endereco)."
     }
@@ -1037,10 +1162,12 @@ $LnkPasta.Add_LinkClicked({
 
 # Janela pequena com campos. $Campos: @{ Chave; Rotulo; Tipo = texto|senha|lista; Valor; Opcoes }.
 # $Validar recebe o hashtable de valores (lista -> índice) e devolve o texto do
-# erro, ou $null. Devolve os valores ou $null se cancelou.
+# erro, ou $null. Devolve os valores ou $null se cancelou. Com $Aguarde, a
+# janela fica travada mostrando esse texto enquanto $Validar roda (ex.: teste
+# do e-mail, que leva alguns segundos).
 function Pedir-Campos {
     param([string]$Titulo, [string]$Texto, [object[]]$Campos, [string]$Botao = 'Salvar',
-          [scriptblock]$Validar, [string]$LinkTexto, [string]$LinkUrl)
+          [scriptblock]$Validar, [string]$LinkTexto, [string]$LinkUrl, [string]$Aguarde)
     $dlg = New-Object Windows.Forms.Form
     $dlg.Text = $Titulo
     $dlg.FormBorderStyle = 'FixedDialog'
@@ -1082,9 +1209,9 @@ function Pedir-Campos {
         $controles[$campo.Chave] = $ctl
         $y += 40
     }
-    $erro = Novo-Rotulo '' 20 $y 440 40 $Fonte $Cores.Vermelho
+    $erro = Novo-Rotulo '' 20 $y 440 58 $Fonte $Cores.Vermelho
     $dlg.Controls.Add($erro)
-    $y += 44
+    $y += 62
     $ok = Novo-Botao $Botao 330 $y 130 38 -Primario
     $cancelar = Novo-Botao 'Cancelar' 190 $y 130 38
     $cancelar.DialogResult = 'Cancel'
@@ -1093,7 +1220,7 @@ function Pedir-Campos {
     $dlg.AcceptButton = $ok
     $dlg.CancelButton = $cancelar
     $dlg.ClientSize = New-Object Drawing.Size(480, ($y + 56))
-    $dlg.Tag = @{ Controles = $controles; Validar = $Validar; Erro = $erro; Resultado = $null }
+    $dlg.Tag = @{ Controles = $controles; Validar = $Validar; Erro = $erro; Resultado = $null; Aguarde = $Aguarde }
     $ok.Add_Click({
         $f = $this.FindForm()
         $t = $f.Tag
@@ -1103,7 +1230,23 @@ function Pedir-Campos {
             if ($ctl -is [Windows.Forms.ComboBox]) { $v[$k] = $ctl.SelectedIndex } else { $v[$k] = $ctl.Text }
         }
         $msg = $null
-        if ($t.Validar) { $msg = & $t.Validar $v }
+        if ($t.Validar) {
+            if ($t.Aguarde) {
+                # Janela desabilitada: nem Cancelar nem o X durante o teste.
+                $t.Erro.ForeColor = $Cores.Cinza
+                $t.Erro.Text = $t.Aguarde
+                $f.Enabled = $false
+                $f.UseWaitCursor = $true
+                Bombear
+            }
+            try { $msg = & $t.Validar $v }
+            finally {
+                $f.Enabled = $true
+                $f.UseWaitCursor = $false
+                $t.Erro.ForeColor = $Cores.Vermelho
+                $t.Erro.Text = ''
+            }
+        }
         if ($msg) { $t.Erro.Text = $msg }
         else { $t.Resultado = $v; $f.DialogResult = 'OK'; $f.Close() }
     })
@@ -1139,10 +1282,10 @@ function Atualizar-Status {
         $LblStatus.Text = '● Desligado'
         $BtnLigar.Text = 'Ligar'
     }
-    $email = (Ler-Env)['EMAIL_SENHA']
+    $valores = Ler-Env
     $linhas = @("Último backup: $(Ultimo-Backup). Um backup automático é feito todo dia com o sistema ligado.")
-    if ($email) { $linhas += 'Envio de e-mails: ligado.' }
-    else { $linhas += 'Envio de e-mails: desligado (falta o arquivo .env.email na pasta, fale com a equipe).' }
+    if ($valores['EMAIL_SENHA']) { $linhas += "Envio de e-mails: ligado, pela conta $($valores['EMAIL_USUARIO'])." }
+    else { $linhas += 'Envio de e-mails: desligado. Para ligar, clique em "E-mail do sistema".' }
     $linhas += "Pasta da instalação: $Raiz"
     $LblInfo.Text = $linhas -join "`n"
 }
@@ -1259,8 +1402,39 @@ $BtnAtualizar.Add_Click({
     Executar 'Atualizando o Arandu' { Acao-Atualizar }
 })
 
+$BtnEmail.Add_Click({
+    $valores = Ler-Env
+    # Sem senha, o EMAIL_USUARIO pode ser o padrão antigo da equipe: não sugere.
+    $contaAtual = ''
+    if ($valores['EMAIL_SENHA']) { $contaAtual = $valores['EMAIL_USUARIO'] }
+    $v = Pedir-Campos -Titulo 'E-mail do sistema' -Botao 'Salvar' `
+        -Texto ('O Arandu manda e-mails com os eventos da agenda e os avisos de documentos. ' + $TextoSenhaApp) `
+        -LinkTexto 'Criar a senha de app no Google' -LinkUrl $UrlSenhaApp `
+        -Aguarde 'Mandando um e-mail de teste para a conta...' `
+        -Campos @(@{ Chave = 'usuario'; Rotulo = 'Conta Gmail do clube'; Tipo = 'texto'; Valor = $contaAtual },
+                  @{ Chave = 'senha'; Rotulo = 'Senha de app (16 letras)'; Tipo = 'senha' }) `
+        -Validar {
+            param($v)
+            $v.usuario = $v.usuario.Trim().ToLower()
+            $v.senha = $v.senha -replace '\s', ''
+            $erro = Validar-ContaEmail $v.usuario $v.senha
+            if ($erro) { return $erro }
+            return (Testar-Email $v.usuario $v.senha)
+        }
+    if (-not $v) { return }
+    $valores['EMAIL_SERVIDOR'] = 'smtp.gmail.com'
+    $valores['EMAIL_PORTA'] = '587'
+    $valores['EMAIL_USUARIO'] = $v.usuario
+    $valores['EMAIL_SENHA'] = $v.senha
+    Gravar-Env $valores
+    $script:MsgEmail = ("Envio de e-mails ligado. Os avisos do Arandu passam a sair pela conta $($v.usuario).`n`n" +
+                        'Um e-mail de teste foi enviado para essa conta: confira na caixa de entrada.')
+    Executar 'Ligando o envio de e-mails' { Acao-AplicarEnv $script:MsgEmail }
+})
+
 # ================================================================ instalação
 
+# 1º passo: acesso do Diretor. Só valida e passa para a página do e-mail.
 $BtnInstalar.Add_Click({
     $nome = $TxtNome.Text.Trim().Replace("'", '')
     $email = $TxtEmail.Text.Trim().ToLower()
@@ -1271,30 +1445,71 @@ $BtnInstalar.Add_Click({
     if ($erro) { $LblErroInstalar.Text = $erro; return }
     $LblErroInstalar.Text = ''
 
-    $porta = $null
+    $script:PortaInstalar = $null
     foreach ($candidata in @(80, 8080, 8888, 9080)) {
-        if (Porta-Livre $candidata) { $porta = $candidata; break }
+        if (Porta-Livre $candidata) { $script:PortaInstalar = $candidata; break }
     }
-    if (-not $porta) { $LblErroInstalar.Text = 'Não achei uma porta livre (80, 8080, 8888, 9080). Feche outros programas de servidor e tente de novo.'; return }
+    if (-not $script:PortaInstalar) { $LblErroInstalar.Text = 'Não achei uma porta livre (80, 8080, 8888, 9080). Feche outros programas de servidor e tente de novo.'; return }
 
+    # O e-mail do Diretor costuma ser o próprio Gmail do clube.
+    if (-not $TxtGmail.Text.Trim() -and $email -like '*@gmail.com') { $TxtGmail.Text = $email }
+    $LblErroEmail.Text = ''
+    Mostrar $PgEmail
+    $TxtGmail.Focus() | Out-Null
+})
+
+$BtnVoltarEmail.Add_Click({ Mostrar $PgInstalar; $TxtNome.Focus() | Out-Null })
+$LnkSenhaApp.Add_LinkClicked({ Start-Process $UrlSenhaApp })
+$ChkMostrarSenhaApp.Add_CheckedChanged({ $TxtSenhaApp.UseSystemPasswordChar = -not $ChkMostrarSenhaApp.Checked })
+
+# 2º passo: testa a conta de e-mail e instala.
+$BtnInstalarEmail.Add_Click({
+    if ($script:Ocupado) { return }
+    $usuario = $TxtGmail.Text.Trim().ToLower()
+    $senha = $TxtSenhaApp.Text -replace '\s', ''
+    $erro = Validar-ContaEmail $usuario $senha
+    if (-not $erro) {
+        $LblErroEmail.Text = ''
+        $textoAntes = $LblTesteEmail.Text
+        $LblTesteEmail.Text = 'Mandando um e-mail de teste para a conta...'
+        # Ocupado: fechar a janela no meio do teste pede confirmação.
+        $script:Ocupado = $true
+        $PgEmail.Enabled = $false
+        $Form.UseWaitCursor = $true
+        try { $erro = Testar-Email $usuario $senha }
+        finally {
+            $script:Ocupado = $false
+            $PgEmail.Enabled = $true
+            $Form.UseWaitCursor = $false
+            $LblTesteEmail.Text = $textoAntes
+        }
+    }
+    if ($erro) { $LblErroEmail.Text = $erro; return }
+    Iniciar-Instalacao $usuario $senha
+})
+
+$LnkSemEmail.Add_LinkClicked({ if (-not $script:Ocupado) { Iniciar-Instalacao '' '' } })
+
+function Iniciar-Instalacao([string]$usuario, [string]$senha) {
     Gravar-Env @{
-        ADMIN_NOME          = $nome
-        ADMIN_EMAIL         = $email
+        ADMIN_NOME          = $TxtNome.Text.Trim().Replace("'", '')
+        ADMIN_EMAIL         = $TxtEmail.Text.Trim().ToLower()
         ADMIN_SENHA         = $TxtSenha.Text
-        ARANDU_PORTA        = $porta
+        ARANDU_PORTA        = $script:PortaInstalar
         MYSQL_ROOT_PASSWORD = Novo-Segredo 24
         JWT_SECRET          = Novo-Segredo 48
         RABBITMQ_PASSWORD   = Novo-Segredo 24
         EMAIL_SERVIDOR      = 'smtp.gmail.com'
         EMAIL_PORTA         = '587'
-        EMAIL_USUARIO       = $EmailArandu
-        EMAIL_SENHA         = ''
+        EMAIL_USUARIO       = $usuario
+        EMAIL_SENHA         = $senha
     }
     $TxtSenha.Text = ''
     $TxtSenha2.Text = ''
+    $TxtSenhaApp.Text = ''
     $LblStatus.Text = 'Instalando...'
     Executar 'Instalando o Arandu' { Acao-Ligar }
-})
+}
 
 # ================================================================ início
 
@@ -1320,11 +1535,6 @@ function Iniciar-Tela {
     # reinício depois de instalar o Docker). Continua de onde parou.
     if ((Ler-Env)['ADMIN_SENHA'] -and -not (Sistema-No-Ar)) {
         Executar 'Terminando a instalação' { Acao-Ligar }
-        return
-    }
-    # .env.email novo ou trocado pela equipe numa instalação que já existe.
-    if (Aplicar-EmailPadrao) {
-        Executar 'Ligando o envio de e-mails' { Acao-AplicarEnv 'Envio de e-mails ligado. Os avisos do Arandu passam a sair pela conta do clube.' }
         return
     }
     Mostrar-Painel
