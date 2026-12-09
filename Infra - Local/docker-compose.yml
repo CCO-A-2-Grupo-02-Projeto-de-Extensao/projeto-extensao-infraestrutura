@@ -1,9 +1,10 @@
 # Arandu Digital — instalação local (um PC com Docker Desktop).
 #
 # Não rode à mão: o painel (Instalar Arandu.bat) gera o .env (senhas
-# aleatórias, porta, e-mail) e chama o compose. Só o frontend é exposto,
-# e só para o próprio PC (127.0.0.1). Banco, Redis, RabbitMQ e backend
-# ficam na rede interna do Docker.
+# aleatórias, porta, e-mail) e chama o compose. Só o frontend é exposto:
+# por padrão só para o próprio PC (127.0.0.1); o botão de acesso pela rede
+# do painel troca ARANDU_ENDERECO para 0.0.0.0 e abre a porta no Firewall do
+# Windows. Banco, Redis, RabbitMQ e backend ficam na rede interna do Docker.
 name: arandu
 
 services:
@@ -96,7 +97,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "127.0.0.1:${ARANDU_PORTA:-80}:80"
+      - "${ARANDU_ENDERECO:-127.0.0.1}:${ARANDU_PORTA:-80}:80"
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
 

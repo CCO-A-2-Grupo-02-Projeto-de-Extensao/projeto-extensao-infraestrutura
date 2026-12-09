@@ -13,6 +13,10 @@
 # um e-mail para a própria conta antes de gravar no .env. Dá para instalar sem
 # e-mail e configurar depois pelo botão "E-mail do sistema".
 #
+# Por padrão só este PC abre o Arandu (127.0.0.1). O botão "Usar em outros
+# computadores" troca ARANDU_ENDERECO para 0.0.0.0 e cria uma regra no
+# Firewall do Windows só para a rede local (scripts\rede.ps1, como admin).
+#
 # Compatível com o Windows PowerShell 5.1 (o que vem no Windows 10/11).
 # O arquivo precisa ficar em UTF-8 COM BOM e CRLF, senão o 5.1 lê os acentos
 # errado.
@@ -40,7 +44,7 @@ $Icone = Join-Path $PSScriptRoot 'arandu.ico'
 $Logo = Join-Path $PSScriptRoot 'logo.png'
 $DockerDesktopExe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
 $UrlSchema = 'https://raw.githubusercontent.com/CCO-A-2-Grupo-02-Projeto-de-Extensao/projeto-extensao-backend/main/bdClubeDesbravadores.sql'
-$ChavesEnv = @('ARANDU_PORTA', 'MYSQL_ROOT_PASSWORD', 'JWT_SECRET', 'RABBITMQ_PASSWORD',
+$ChavesEnv = @('ARANDU_PORTA', 'ARANDU_ENDERECO', 'MYSQL_ROOT_PASSWORD', 'JWT_SECRET', 'RABBITMQ_PASSWORD',
                'EMAIL_SERVIDOR', 'EMAIL_PORTA', 'EMAIL_USUARIO', 'EMAIL_SENHA',
                'ADMIN_NOME', 'ADMIN_EMAIL', 'ADMIN_SENHA', 'ADMIN_REDEFINIR',
                # Opcionais (vazias = imagens do Docker Hub); só para testes.
@@ -272,17 +276,19 @@ $PgPainel = Nova-Pagina
 $BtnAbrir = Novo-Botao 'Abrir o Arandu' 28 24 544 58 -Primario
 $BtnAbrir.Font = $FonteSubtitulo
 $PgPainel.Controls.Add($BtnAbrir)
-$BtnLigar     = Novo-Botao 'Ligar'              28 102 266 50
-$BtnBackup    = Novo-Botao 'Fazer backup agora' 306 102 266 50
-$BtnRestaurar = Novo-Botao 'Restaurar backup'   28 162 266 50
-$BtnSenha     = Novo-Botao 'Redefinir senha'    306 162 266 50
-$BtnAtualizar = Novo-Botao 'Atualizar sistema'  28 222 266 50
-$BtnEmail     = Novo-Botao 'E-mail do sistema'  306 222 266 50
-foreach ($b in @($BtnLigar, $BtnBackup, $BtnRestaurar, $BtnSenha, $BtnAtualizar, $BtnEmail)) { $PgPainel.Controls.Add($b) }
-$LblInfo = Novo-Rotulo '' 28 294 544 90 $FontePequena $Cores.Cinza
+$BtnLigar     = Novo-Botao 'Ligar'              28 100 266 46
+$BtnBackup    = Novo-Botao 'Fazer backup agora' 306 100 266 46
+$BtnRestaurar = Novo-Botao 'Restaurar backup'   28 156 266 46
+$BtnSenha     = Novo-Botao 'Redefinir senha'    306 156 266 46
+$BtnAtualizar = Novo-Botao 'Atualizar sistema'  28 212 266 46
+$BtnEmail     = Novo-Botao 'E-mail do sistema'  306 212 266 46
+# O texto troca conforme o estado (Atualizar-Status), como o Ligar/Desligar.
+$BtnRede      = Novo-Botao 'Usar em outros computadores' 28 268 544 46
+foreach ($b in @($BtnLigar, $BtnBackup, $BtnRestaurar, $BtnSenha, $BtnAtualizar, $BtnEmail, $BtnRede)) { $PgPainel.Controls.Add($b) }
+$LblInfo = Novo-Rotulo '' 28 330 544 86 $FontePequena $Cores.Cinza
 $PgPainel.Controls.Add($LblInfo)
-$LnkPasta = Novo-Link 'Abrir a pasta de backups' 28 420
-$LnkRelatorio = Novo-Link 'Gerar relatório de erro' 400 420
+$LnkPasta = Novo-Link 'Abrir a pasta de backups' 28 424
+$LnkRelatorio = Novo-Link 'Gerar relatório de erro' 400 424
 $PgPainel.Controls.Add($LnkPasta)
 $PgPainel.Controls.Add($LnkRelatorio)
 $Form.Controls.Add($PgPainel)
@@ -475,6 +481,57 @@ function Endereco {
     $porta = (Ler-Env)['ARANDU_PORTA']
     if ($porta -eq '80') { return 'http://localhost' }
     return "http://localhost:$porta"
+}
+
+# ---------------------------------------------------------------- acesso pela rede
+
+function Rede-Liberada { return ((Ler-Env)['ARANDU_ENDERECO'] -eq '0.0.0.0') }
+
+# IP deste PC na rede do clube: o da placa que tem a rota para a internet (a
+# de menor custo). As placas virtuais do WSL e do Docker não têm rota padrão.
+function Ip-Rede {
+    try {
+        $rota = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop |
+                Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
+        $ip = Get-NetIPAddress -InterfaceIndex $rota.ifIndex -AddressFamily IPv4 -ErrorAction Stop |
+              Where-Object { $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1
+        if ($ip) { return $ip.IPAddress }
+    } catch { }
+    return $null
+}
+
+# Endereço que os outros computadores digitam ($null = PC fora de qualquer rede).
+function Endereco-Rede {
+    $ip = Ip-Rede
+    if (-not $ip) { return $null }
+    $porta = (Ler-Env)['ARANDU_PORTA']
+    if ($porta -eq '80') { return "http://$ip" }
+    return "http://${ip}:$porta"
+}
+
+# Cria ($true) ou tira ($false) a regra do Firewall, via scripts\rede.ps1 como
+# administrador (um pedido do UAC). Devolve $null se deu certo, ou o erro.
+function Firewall-Rede([bool]$liberar) {
+    $resultado = Join-Path $env:TEMP 'arandu-rede.json'
+    Remove-Item -LiteralPath $resultado -Force -ErrorAction SilentlyContinue
+    $argumentos = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'rede.ps1'),
+                    '-Porta', (Ler-Env)['ARANDU_PORTA'], '-Resultado', $resultado)
+    if (-not $liberar) { $argumentos += '-Fechar' }
+    try {
+        $p = Start-Process -FilePath 'powershell.exe' -ArgumentList ((@($argumentos) | ForEach-Object { Citar $_ }) -join ' ') `
+                -Verb RunAs -WindowStyle Hidden -PassThru -ErrorAction Stop
+    } catch {
+        Log "Firewall: sem permissão de administrador ($($_.Exception.Message))."
+        return 'Sem a permissão de administrador não dá para mexer no Firewall do Windows. Clique em Tentar de novo e, quando o Windows perguntar, clique em Sim.'
+    }
+    while (-not $p.HasExited) { Bombear; Start-Sleep -Milliseconds 200 }
+    if (-not (Test-Path -LiteralPath $resultado)) { return 'A configuração do Firewall foi interrompida. Clique em Tentar de novo.' }
+    $texto = [IO.File]::ReadAllText($resultado)
+    Remove-Item -LiteralPath $resultado -Force -ErrorAction SilentlyContinue
+    Log "rede.ps1: $texto"
+    $r = $texto | ConvertFrom-Json
+    if ($r.erro) { return "O Firewall do Windows recusou a mudança: $($r.erro)" }
+    return $null
 }
 
 function Email-Valido([string]$email) { return ($email -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') }
@@ -948,6 +1005,10 @@ function Acao-Ligar {
         }
     } else {
         $texto = "O Arandu está ligado em $(Endereco)."
+        if (Rede-Liberada) {
+            $rede = Endereco-Rede
+            if ($rede) { $texto += "`n`nNos outros computadores da rede, o endereço é $rede" }
+        }
     }
     if ($avisos) { $texto += "`n`n" + ($avisos -join "`n") }
     return $texto
@@ -1022,6 +1083,71 @@ function Acao-AplicarEnv([string]$mensagem) {
     return $mensagem
 }
 
+# Liberar: primeiro o Firewall (se o UAC for recusado, nada muda), depois o
+# frontend passa a escutar em todas as placas de rede. Fechar: o contrário,
+# e se o UAC for recusado já está fechado, porque o Docker só escuta em 127.0.0.1.
+function Acao-Rede([bool]$liberar) {
+    Etapa 'Verificando o Docker Desktop' 5
+    if (-not (Garantir-Docker)) { return '__REINICIAR__' }
+    $aviso = "Quando o Windows perguntar se permite fazer alterações, clique em Sim.`n`n" +
+             'É a permissão para mexer no Firewall do Windows, a proteção que decide quais computadores podem entrar neste.'
+    if ($liberar) {
+        Etapa 'Abrindo a porta do Arandu no Firewall do Windows' 15
+        Detalhe $aviso
+        $erro = Firewall-Rede $true
+        if ($erro) { throw $erro }
+        Detalhe ''
+    }
+
+    Etapa 'Aplicando' 30
+    $valores = Ler-Env
+    $valores['ARANDU_ENDERECO'] = $(if ($liberar) { '0.0.0.0' } else { '127.0.0.1' })
+    Gravar-Env $valores
+    # Com a porta em 0.0.0.0, o wslrelay (encaminhamento de portas do WSL)
+    # também segura 127.0.0.1:porta e demora uns segundos para soltar depois
+    # que o container antigo sai. Ao fechar, o Docker pede justo esse endereço
+    # e recusa ("ports are not available"): espera a porta soltar e tenta de novo.
+    $porta = [int]$valores['ARANDU_PORTA']
+    $subiu = Compose @('up', '-d')
+    for ($tentativa = 1; -not $subiu -and $tentativa -le 3 -and $script:UltimaSaida -match 'ports are not available'; $tentativa++) {
+        for ($i = 0; $i -lt 20 -and -not (Porta-Livre $porta); $i++) { Pausa 1 }
+        Log "Porta $porta liberada; tentativa $($tentativa + 1)."
+        $subiu = Compose @('up', '-d')
+    }
+    if (-not $subiu) { throw 'Não consegui aplicar a mudança. Clique em Tentar de novo.' }
+    Etapa 'Esperando o sistema voltar' 45
+    if (-not (Esperar-Sistema 45 85)) { throw 'O sistema não respondeu. Clique em Tentar de novo.' }
+
+    if (-not $liberar) {
+        Etapa 'Fechando a porta do Arandu no Firewall do Windows' 90
+        Detalhe $aviso
+        $erro = Firewall-Rede $false
+        $texto = "Acesso pela rede fechado. O Arandu continua funcionando neste computador, em $(Endereco)."
+        if ($erro) {
+            Log "Regra do Firewall não removida: $erro"
+            $texto += "`n`nA regra do Firewall não foi apagada, mas não tem problema: o Arandu já não responde para a rede."
+        }
+        return $texto
+    }
+
+    $rede = Endereco-Rede
+    if (-not $rede) {
+        return ('Acesso pela rede liberado, mas este computador não está conectado a nenhuma rede agora. ' +
+                'Conecte-o ao Wi-Fi ou ao cabo do clube: o endereço para os outros computadores aparece no painel.')
+    }
+    # Confere pelo IP da rede. Daqui de dentro o Firewall não entra na conta,
+    # mas mostra se o Docker passou mesmo a responder fora do 127.0.0.1.
+    Etapa 'Conferindo o endereço da rede' 95
+    $texto = ("Nos outros computadores conectados à mesma rede (o mesmo Wi-Fi ou cabo), abra o navegador e digite:`n`n" +
+              "$rede`n`n" +
+              'Este computador precisa ficar ligado para os outros usarem o Arandu. O endereço também aparece no painel.')
+    if (-not (Sistema-No-Ar "$rede/api/v3/api-docs")) {
+        Log "Sem resposta em $rede."
+        $texto += "`n`nNão consegui confirmar a resposta nesse endereço. Se os outros computadores não abrirem, veja o capítulo 9 do manual."
+    }
+    return $texto
+}
+
 function Acao-Diagnostico {
     Etapa 'Gerando relatório de erro' -1
     $arquivo = Join-Path $Raiz "relatorio-arandu-$(Get-Date -Format 'yyyy-MM-dd_HH-mm').txt"
@@ -1032,6 +1158,9 @@ function Acao-Diagnostico {
     $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
     $saida += "CPU: $($cpu.Name) | virtualização: $($cpu.VirtualizationFirmwareEnabled) | hipervisor: $((Get-CimInstance Win32_ComputerSystem).HypervisorPresent)"
     $saida += "Docker instalado: $(Docker-Instalado) | reinício pendente: $(Test-Path -LiteralPath $MarcaReinicio)"
+    $regra = Get-NetFirewallRule -Name 'AranduDigital-Rede' -ErrorAction SilentlyContinue
+    $perfil = (Get-NetConnectionProfile -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name)=$($_.NetworkCategory)" }) -join ', '
+    $saida += "Acesso pela rede: $(Rede-Liberada) | IP: $(Ip-Rede) | regra no Firewall: $([bool]$regra) | redes: $perfil"
     $saida += ''
     foreach ($comando in @(@('version'), @('compose', 'ps', '-a'), @('compose', 'logs', '--no-color', '--tail', '300'))) {
         $saida += "=== docker $($comando -join ' ')"
@@ -1286,6 +1415,15 @@ function Atualizar-Status {
     $linhas = @("Último backup: $(Ultimo-Backup). Um backup automático é feito todo dia com o sistema ligado.")
     if ($valores['EMAIL_SENHA']) { $linhas += "Envio de e-mails: ligado, pela conta $($valores['EMAIL_USUARIO'])." }
     else { $linhas += 'Envio de e-mails: desligado. Para ligar, clique em "E-mail do sistema".' }
+    if ($valores['ARANDU_ENDERECO'] -eq '0.0.0.0') {
+        $BtnRede.Text = 'Fechar o acesso pela rede'
+        $rede = Endereco-Rede
+        if ($rede) { $linhas += "Outros computadores da rede: liberado, pelo endereço $rede" }
+        else { $linhas += 'Outros computadores da rede: liberado, mas este computador está sem rede agora.' }
+    } else {
+        $BtnRede.Text = 'Usar em outros computadores'
+        $linhas += 'Outros computadores da rede: sem acesso (só este computador abre o Arandu).'
+    }
     $linhas += "Pasta da instalação: $Raiz"
     $LblInfo.Text = $linhas -join "`n"
 }
@@ -1430,6 +1568,23 @@ $BtnEmail.Add_Click({
     $script:MsgEmail = ("Envio de e-mails ligado. Os avisos do Arandu passam a sair pela conta $($v.usuario).`n`n" +
                         'Um e-mail de teste foi enviado para essa conta: confira na caixa de entrada.')
     Executar 'Ligando o envio de e-mails' { Acao-AplicarEnv $script:MsgEmail }
+})
+
+$BtnRede.Add_Click({
+    if (Rede-Liberada) {
+        if (-not (Perguntar ("Fechar o acesso pela rede? Os outros computadores deixam de abrir o Arandu, mas neste computador ele continua funcionando.`n`n" +
+                             'O Windows vai pedir permissão de administrador para fechar a porta no Firewall.'))) { return }
+        Executar 'Fechando o acesso pela rede' { Acao-Rede $false }
+        return
+    }
+    $porta = (Ler-Env)['ARANDU_PORTA']
+    $liberar = Perguntar ("Deixar os outros computadores conectados à mesma rede deste (o mesmo Wi-Fi ou cabo) usarem o Arandu?`n`n" +
+        "O Windows vai pedir permissão de administrador para abrir a porta $porta no Firewall. Só entram computadores da rede local. Pela internet, ninguém entra.`n`n" +
+        'Libere só na rede do clube ou na de casa. Numa rede pública (Wi-Fi aberto, de shopping ou de escola), ' +
+        "qualquer pessoa conectada a ela também chegaria à tela de login do Arandu.`n`n" +
+        'Este computador precisa ficar ligado para os outros usarem.')
+    if (-not $liberar) { return }
+    Executar 'Liberando o acesso pela rede' { Acao-Rede $true }
 })
 
 # ================================================================ instalação
