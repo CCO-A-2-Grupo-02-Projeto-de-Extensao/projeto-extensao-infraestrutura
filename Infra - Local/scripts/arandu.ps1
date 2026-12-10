@@ -34,6 +34,11 @@ Add-Type -AssemblyName System.Drawing
 
 $Raiz = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $Raiz
+# Pasta vinda de um .zip baixado: o Windows marca cada arquivo como "veio da
+# internet" e pergunta "Executar?" toda vez que o .bat abre, inclusive no
+# RunOnce depois do reinício do Docker. Quem chegou aqui já confirmou uma vez.
+Get-ChildItem -LiteralPath $Raiz, $PSScriptRoot -File -ErrorAction SilentlyContinue |
+    Unblock-File -ErrorAction SilentlyContinue
 $ArquivoEnv = Join-Path $Raiz '.env'
 $PastaBackups = Join-Path $Raiz 'backups'
 $PastaBanco = Join-Path $Raiz 'banco'
